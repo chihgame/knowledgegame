@@ -1,0 +1,8 @@
+{
+  "name": "超級智慧王",
+  "description": "即時問答對戰網頁遊戲，支援真人連線配對、關主挑戰與終極懲罰。",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

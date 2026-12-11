@@ -1,0 +1,117 @@
+{
+  "entities": {
+    "ConnectionTest": {
+      "title": "ConnectionTest",
+      "description": "Minimal connectivity check document for verifying Firestore server reachability on startup.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Connectivity marker."
+        }
+      },
+      "required": ["ok"]
+    },
+    "MultiplayerPresence": {
+      "title": "MultiplayerPresence",
+      "description": "Ephemeral online and matchmaking heartbeat status for a player session (zero PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "protagonistId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["LOBBY", "MATCHING", "IN_MATCH"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "protagonistId", "status", "createdAt", "updatedAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Real-time 1v1 quiz battle room state synchronized via Firestore transactions and snapshots.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "isPublic": { "type": "boolean" },
+        "stake": { "type": "integer" },
+        "phase": {
+          "type": "string",
+          "enum": ["WAITING", "COUNTDOWN", "QUESTION", "REVEAL", "PUNISHMENT", "SUMMARY"]
+        },
+        "roundNumber": { "type": "integer" },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "guestUid": { "type": "string", "maxLength": 128 },
+        "host": { "type": "object" },
+        "guest": { "type": "object" },
+        "pot": { "type": "integer" },
+        "questionIds": { "type": "array" },
+        "questionOrders": { "type": "array" },
+        "questionIndex": { "type": "integer" },
+        "questionStartedAtMs": { "type": "integer" },
+        "revealCorrectIndex": { "type": "integer" },
+        "winnerUid": { "type": "string", "maxLength": 128 },
+        "bankruptedUid": { "type": "string", "maxLength": 128 },
+        "endReason": { "type": "string", "enum": ["", "BANKRUPTCY", "POINTS", "TIE"] },
+        "settlement": { "type": "object" },
+        "punishHits": { "type": "integer" },
+        "punishLog": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code", "isPublic", "stake", "phase", "roundNumber",
+        "hostUid", "guestUid", "host", "guest", "pot",
+        "questionIds", "questionOrders", "questionIndex", "questionStartedAtMs",
+        "revealCorrectIndex", "winnerUid", "bankruptedUid", "endReason",
+        "settlement", "punishHits", "punishLog", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionTest" },
+      "description": "Read-only connection verification path for startup getDocFromServer check."
+    },
+    "/mp_presence/{uid}": {
+      "schema": { "$ref": "#/entities/MultiplayerPresence" },
+      "description": "Active player online and matchmaking presence heartbeats."
+    },
+    "/mp_rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Real-time 1v1 multiplayer match rooms with strict state-machine update rules."
+    }
+  }
+}

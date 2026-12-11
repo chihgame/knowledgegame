@@ -1,0 +1,122 @@
+{
+  "boss_mio": {
+    "PUNISH": {
+      "image": "/src/assets/images/boss_mio_gallery_punish.webp",
+      "cx": 107,
+      "cy": 246
+    },
+    "SPECIAL_PUNISH": {
+      "image": "/src/assets/images/boss_mio_gallery_special.webp",
+      "cx": 118,
+      "cy": 254
+    },
+    "texts": {
+      "catchphrase": "直播間三萬觀眾都在看，你等下準備公開受罰吧！可是很丟臉的喔。",
+      "winTaunt": "「哈哈哈～就說過會被我打敗吧。準備在大家面前被我打屁股吧～這下可是大恥辱喔！」",
+      "lossTaunt": "「麥克風跟畫面快關掉！我怎麼會破產啦！唉呦⋯⋯我的屁股⋯⋯太丟臉了啦！」"
+    }
+  },
+  "protag_5": {
+    "SPECIAL_PUNISH": {
+      "image": "/src/assets/images/protag_5_gallery_special.png"
+    },
+    "texts": {
+      "catchphrase": "起跑姿勢準備就緒，比拚答題速度我可不會讓半步。",
+      "winTaunt": "「反應慢了半秒就註定輸掉全場，這幾下打屁股幫你調整一下專注力。」",
+      "lossTaunt": "「居然被擊敗了⋯⋯既然破產就只好接受這幾下打屁股吧。」"
+    }
+  },
+  "protag_3": {
+    "SPECIAL_PUNISH": {
+      "image": "/src/assets/images/protag_3_gallery_special.png",
+      "cx": 125,
+      "cy": 325
+    },
+    "AWKWARD": {
+      "image": "/src/assets/images/punish_rear_protag3_1796411374734.jpg"
+    },
+    "texts": {
+      "catchphrase": "時間壓力下還能冷靜判斷才是致勝關鍵。",
+      "winTaunt": "「破產結局早就跟你預告了，這幾下打屁股讓你好好認清實力的差距。」",
+      "lossTaunt": "「啊啊啊不⋯⋯竟然被打敗破產了，輪到我被打屁股懲罰了⋯⋯真不甘心。」"
+    }
+  },
+  "boss_mai": {
+    "SPECIAL_PUNISH": {
+      "image": "/src/assets/images/boss_mai_gallery_special.png"
+    },
+    "texts": {
+      "catchphrase": "我最喜歡看挑戰者答錯破產，乖乖站好被我打屁股了！準備好讓屁股接受我的懲罰了嗎？",
+      "winTaunt": "「嘿嘿，超喜歡你屁股的手感！誰叫你失敗破產了呢，再多拍幾下好好記住恥辱吧！」",
+      "lossTaunt": "「嗚啊⋯⋯我的屁股⋯⋯明明是我最想打別人屁股的，怎麼變成我破產了啦⋯⋯」"
+    }
+  },
+  "protag_4": {
+    "SPECIAL_PUNISH": {
+      "image": "/src/assets/images/protag_4_gallery_special.png",
+      "cx": 141,
+      "cy": 336
+    },
+    "texts": {
+      "catchphrase": "今天在頂樓曬過太陽，手感超好！一起來場開心搶答吧！",
+      "winTaunt": "「耶！大成功！這幾下輕輕拍醒你，下場再一起開心對決吧！」",
+      "lossTaunt": "「哎呀～直接破產被打屁股了啦！我的小屁股不會再被懲罰，下次一定要雪恥！」"
+    }
+  },
+  "protag_1": {
+    "texts": {
+      "catchphrase": "操場熱身完畢！身為滿分學霸的我絕對不會輸！",
+      "winTaunt": "「嘿嘿嘿～慘敗了吧，要被我打屁股囉！下次要多多加油！」",
+      "lossTaunt": "「啊啊啊⋯⋯怎麼被你打敗到破產了，我的屁股⋯⋯太丟臉了吧⋯⋯」"
+    }
+  },
+  "protag_2": {
+    "texts": {
+      "catchphrase": "海風與太陽都站在我這邊，準備好接下夏日快答了嗎？",
+      "winTaunt": "「海風都幫我助攻啦！你的屁股要接受我的教訓喔～」",
+      "lossTaunt": "「嗚⋯⋯曬著太陽分心答錯直接破產，在海邊挨打好害羞啦⋯⋯」"
+    }
+  },
+  "boss_student": {
+    "texts": {
+      "catchphrase": "題庫我昨晚剛背完一遍，我會連對所以不要掉以輕心喔！",
+      "winTaunt": "「不好意思～你破產囉！讓我來打你的小屁股幫你提神醒腦！」",
+      "lossTaunt": "「嗚哇⋯⋯我明明背熟題庫，怎麼還破產了，太丟臉了，我的小屁股啊！」"
+    }
+  },
+  "boss_saori": {
+    "texts": {
+      "catchphrase": "答題就像寫文章一樣講究連貫，一旦答錯可是要接受老師特別輔導的喔。",
+      "winTaunt": "「嘿嘿～老師我已經打過很多學生的屁股了，你不是唯一失敗的，乖乖站好讓小屁股接受這幾下愛的提醒吧。」",
+      "lossTaunt": "「哎呀⋯⋯不小心被打敗啦，老師也要被打屁股，太害羞了⋯⋯請你手下留情。」"
+    }
+  },
+  "boss_teacher": {
+    "texts": {
+      "catchphrase": "答題要穩定連對，分數落後太多可是要上講台被我小懲罰的喔。",
+      "winTaunt": "「我教過的都忘了嗎⋯⋯我要打你的屁股！破產大敗的話老師的懲罰可不輕喔，乖乖站好接受愛的教育！」",
+      "lossTaunt": "「哎呀⋯⋯沒想到竟然輸給學生這麼多分，真是失態了，我的屁股啊啊啊啊。」"
+    }
+  },
+  "boss_anchor": {
+    "texts": {
+      "catchphrase": "全國觀眾都在看，準備好破產受罰吧！你的屁股可是要被全國轉播的喔！",
+      "winTaunt": "「哈哈～收視率爆表！全國都看著你被打屁股，是不是超級羞恥啊？」",
+      "lossTaunt": "「導播快切畫面⋯⋯啊！我怎麼會在直播上破產，我的屁股⋯⋯不要再看了，太羞恥了！」"
+    }
+  },
+  "boss_kotone": {
+    "texts": {
+      "catchphrase": "敢花重金來找我挑戰？輸了可是要留下教訓的喔。",
+      "winTaunt": "「破產的下場，就是由本小姐親手給你教訓吧，你的屁股要留下一輩子的恥辱了。」",
+      "lossTaunt": "「本小姐的私人資金竟然被榨乾了，屁股也失守了⋯⋯我會記住這次屁股的恥辱的！」"
+    }
+  },
+  "boss_queen": {
+    "texts": {
+      "catchphrase": "敢來挑戰知識女王主場？只要斷一次連擊就準備歸零吧。",
+      "winTaunt": "「輸給女王就別想保留顏面，親手給你最難忘的教訓！」",
+      "lossTaunt": "「不可能⋯⋯我竟然被打屁股了！」"
+    }
+  }
+}
