@@ -303,5 +303,44 @@ service cloud.firestore {
         && resource.data.phase == 'WAITING'
         && resource.data.guestUid == '';
     }
+
+    // Collection 4: Ephemeral poke reminders & battle invitations (zero PII, immutable events)
+    function isValidPoke(data, pokeId) {
+      return data.keys().hasAll([
+          'id', 'toUid', 'fromUid', 'fromName', 'fromProtagonistId',
+          'kind', 'roomCode', 'stake', 'createdAt', 'expiresAtMs'
+        ])
+        && data.keys().hasOnly([
+          'id', 'toUid', 'fromUid', 'fromName', 'fromProtagonistId',
+          'kind', 'roomCode', 'stake', 'createdAt', 'expiresAtMs'
+        ])
+        && data.id == pokeId
+        && isValidId(data.id)
+        && isValidId(data.toUid)
+        && isValidId(data.fromUid)
+        && data.fromUid != data.toUid
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 32
+        && isValidProtagonistId(data.fromProtagonistId)
+        && data.kind in ['POKE', 'INVITE']
+        && (
+          (data.kind == 'POKE' && data.roomCode == '' && data.stake == 0)
+          || (data.kind == 'INVITE' && isValidRoomCode(data.roomCode) && data.stake in [300, 600, 1000])
+        )
+        && data.createdAt is timestamp
+        && data.expiresAtMs is int && data.expiresAtMs >= 0;
+    }
+
+    match /mp_pokes/{pokeId} {
+      allow get: if isValidId(pokeId);
+      allow list: if resource.data.toUid is string && resource.data.toUid != '';
+
+      allow create: if isValidId(pokeId)
+        && isValidPoke(request.resource.data, pokeId)
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(pokeId);
+    }
   }
 }

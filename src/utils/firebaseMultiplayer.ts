@@ -92,10 +92,34 @@ export interface FirestoreMpRoom {
   updatedAt?: Timestamp | unknown;
 }
 
+export interface OnlinePlayerInfo {
+  uid: string;
+  displayName: string;
+  protagonistId: string;
+  status: PresenceStatus;
+  updatedAtMs: number;
+}
+
 export interface PresenceStats {
   onlineCount: number;
   matchingCount: number;
   openPublicRoomsCount: number;
+  onlinePlayers: OnlinePlayerInfo[];
+}
+
+export type PokeKind = 'POKE' | 'INVITE';
+
+export interface MultiplayerPoke {
+  id: string;
+  toUid: string;
+  fromUid: string;
+  fromName: string;
+  fromProtagonistId: string;
+  kind: PokeKind;
+  roomCode: string;
+  stake: number;
+  createdAtMs: number;
+  expiresAtMs: number;
 }
 
 export enum OperationType {
@@ -431,8 +455,10 @@ export async function removePresence(uid: string): Promise<void> {
 export function subscribePresenceStats(
   myUid: string,
   onStats: (stats: PresenceStats) => void,
+  onConnectionChange?: (connected: boolean) => void,
 ): () => void {
   let latestOnlineUids = new Set<string>([myUid]);
+  let latestOnlinePlayersMap = new Map<string, OnlinePlayerInfo>();
   let latestMatchingPresenceUids = new Set<string>();
   let latestWaitingHostUids = new Set<string>();
   let latestOpenPublicRooms = 0;
@@ -443,10 +469,19 @@ export function subscribePresenceStats(
       ...latestWaitingHostUids,
     ]);
     const onlineUnion = new Set<string>([myUid, ...latestOnlineUids, ...latestWaitingHostUids]);
+    const players = Array.from(latestOnlinePlayersMap.values()).sort((a, b) => {
+      if (a.uid === myUid && b.uid !== myUid) return -1;
+      if (b.uid === myUid && a.uid !== myUid) return 1;
+      const rank = (s: PresenceStatus) => (s === 'MATCHING' ? 0 : s === 'LOBBY' ? 1 : 2);
+      const rDiff = rank(a.status) - rank(b.status);
+      if (rDiff !== 0) return rDiff;
+      return b.updatedAtMs - a.updatedAtMs;
+    });
     onStats({
       onlineCount: Math.max(1, onlineUnion.size),
       matchingCount: matchingUnion.size,
       openPublicRoomsCount: latestOpenPublicRooms,
+      onlinePlayers: players,
     });
   };
 
@@ -458,12 +493,16 @@ export function subscribePresenceStats(
   const unsubPresence = onSnapshot(
     presenceQ,
     (snapshot) => {
+      onConnectionChange?.(true);
       const cutoff = Date.now() - 80_000;
       const nextOnline = new Set<string>();
+      const nextPlayers = new Map<string, OnlinePlayerInfo>();
       const nextMatching = new Set<string>();
       snapshot.forEach((docSnap) => {
         const data = docSnap.data() as {
           uid?: string;
+          displayName?: string;
+          protagonistId?: string;
           status?: PresenceStatus;
           updatedAt?: unknown;
         };
@@ -471,17 +510,27 @@ export function subscribePresenceStats(
         // serverTimestamp pending locally may read 0 briefly for self; keep active docs
         if (updatedMs === 0 || updatedMs >= cutoff) {
           const id = data.uid || docSnap.id;
+          const status: PresenceStatus = data.status ?? 'LOBBY';
           nextOnline.add(id);
-          if (data.status === 'MATCHING') {
+          nextPlayers.set(id, {
+            uid: id,
+            displayName: sanitizeDisplayName(data.displayName || '挑戰者'),
+            protagonistId: sanitizeProtagonistId(data.protagonistId || 'protag_1'),
+            status,
+            updatedAtMs: updatedMs || Date.now(),
+          });
+          if (status === 'MATCHING') {
             nextMatching.add(id);
           }
         }
       });
       latestOnlineUids = nextOnline;
+      latestOnlinePlayersMap = nextPlayers;
       latestMatchingPresenceUids = nextMatching;
       emit();
     },
     (error) => {
+      onConnectionChange?.(false);
       handleFirestoreError(error, OperationType.LIST, 'mp_presence');
     },
   );
@@ -511,6 +560,7 @@ export function subscribePresenceStats(
       emit();
     },
     (error) => {
+      onConnectionChange?.(false);
       handleFirestoreError(error, OperationType.LIST, 'mp_rooms');
     },
   );
@@ -1144,3 +1194,133 @@ export async function requestRematchMpRoom(
     explicitCode: nextCode,
   });
 }
+
+function generatePokeId(): string {
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let suffix = '';
+  for (let i = 0; i < 12; i++) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `pk_${Date.now().toString(36)}_${suffix}`;
+}
+
+export async function sendMpPoke(params: {
+  toUid: string;
+  fromUid: string;
+  fromName: string;
+  fromProtagonistId: string;
+  kind: PokeKind;
+  roomCode?: string;
+  stake?: number;
+}): Promise<string> {
+  if (!params.toUid || !params.fromUid || params.toUid === params.fromUid) {
+    throw new Error('無法戳自己。');
+  }
+  const pokeId = generatePokeId();
+  const path = `mp_pokes/${pokeId}`;
+  const isInvite = params.kind === 'INVITE';
+  const cleanRoomCode = isInvite
+    ? (params.roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
+    : '';
+  const validStakes: readonly number[] = GAME_CONFIG.STAKE_OPTIONS;
+  const cleanStake =
+    isInvite && typeof params.stake === 'number' && validStakes.includes(params.stake)
+      ? params.stake
+      : isInvite
+        ? GAME_CONFIG.STAKE_OPTIONS[0]
+        : 0;
+
+  if (isInvite && cleanRoomCode.length < 4) {
+    throw new Error('邀請房號格式不正確。');
+  }
+
+  try {
+    await setDoc(doc(mpDb, 'mp_pokes', pokeId), {
+      id: pokeId,
+      toUid: params.toUid,
+      fromUid: params.fromUid,
+      fromName: sanitizeDisplayName(params.fromName),
+      fromProtagonistId: sanitizeProtagonistId(params.fromProtagonistId),
+      kind: isInvite ? 'INVITE' : 'POKE',
+      roomCode: cleanRoomCode,
+      stake: cleanStake,
+      createdAt: serverTimestamp(),
+      expiresAtMs: Date.now() + 5 * 60_000,
+    });
+    return pokeId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeIncomingPokes(
+  myUid: string,
+  onPokes: (pokes: MultiplayerPoke[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  const pokesQ = query(
+    collection(mpDb, 'mp_pokes'),
+    where('toUid', '==', myUid),
+    limit(20),
+  );
+  return onSnapshot(
+    pokesQ,
+    (snapshot) => {
+      const now = Date.now();
+      const cutoff = now - 5 * 60_000;
+      const items: MultiplayerPoke[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as {
+          id?: string;
+          toUid?: string;
+          fromUid?: string;
+          fromName?: string;
+          fromProtagonistId?: string;
+          kind?: PokeKind;
+          roomCode?: string;
+          stake?: number;
+          createdAt?: unknown;
+          expiresAtMs?: number;
+        };
+        const createdAtMs = extractTimestampMs(data.createdAt);
+        const expiresAtMs = typeof data.expiresAtMs === 'number' ? data.expiresAtMs : 0;
+        const isFresh =
+          (expiresAtMs > 0 && expiresAtMs >= now) ||
+          createdAtMs === 0 ||
+          createdAtMs >= cutoff;
+        if (!isFresh || !data.fromUid || data.fromUid === myUid) return;
+        items.push({
+          id: data.id || docSnap.id,
+          toUid: data.toUid || myUid,
+          fromUid: data.fromUid,
+          fromName: sanitizeDisplayName(data.fromName || '玩家'),
+          fromProtagonistId: sanitizeProtagonistId(data.fromProtagonistId || 'protag_1'),
+          kind: data.kind === 'INVITE' ? 'INVITE' : 'POKE',
+          roomCode: typeof data.roomCode === 'string' ? data.roomCode : '',
+          stake: typeof data.stake === 'number' ? data.stake : 0,
+          createdAtMs: createdAtMs || now,
+          expiresAtMs,
+        });
+      });
+      items.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onPokes(items.slice(0, 10));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'mp_pokes');
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error('通知連線中斷'));
+      }
+    },
+  );
+}
+
+export async function deleteMpPoke(pokeId: string): Promise<void> {
+  if (!pokeId) return;
+  try {
+    await deleteDoc(doc(mpDb, 'mp_pokes', pokeId));
+  } catch {
+    // Best-effort cleanup
+  }
+}
+

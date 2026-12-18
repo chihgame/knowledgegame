@@ -98,6 +98,60 @@
         "revealCorrectIndex", "winnerUid", "bankruptedUid", "endReason",
         "settlement", "punishHits", "punishLog", "createdAt", "updatedAt"
       ]
+    },
+    "MultiplayerPoke": {
+      "title": "MultiplayerPoke",
+      "description": "Ephemeral poke reminder or battle room invitation sent between online players (zero PII).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "fromProtagonistId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["POKE", "INVITE"]
+        },
+        "roomCode": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "stake": { "type": "integer" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAtMs": { "type": "integer" }
+      },
+      "required": [
+        "id", "toUid", "fromUid", "fromName", "fromProtagonistId",
+        "kind", "roomCode", "stake", "createdAt", "expiresAtMs"
+      ]
     }
   },
   "firestore": {
@@ -112,6 +166,10 @@
     "/mp_rooms/{roomCode}": {
       "schema": { "$ref": "#/entities/MultiplayerRoom" },
       "description": "Real-time 1v1 multiplayer match rooms with strict state-machine update rules."
+    },
+    "/mp_pokes/{pokeId}": {
+      "schema": { "$ref": "#/entities/MultiplayerPoke" },
+      "description": "Ephemeral poke reminders and battle invitations between online players."
     }
   }
 }

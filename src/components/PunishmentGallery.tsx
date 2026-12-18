@@ -264,19 +264,15 @@ export const PunishmentGallery: React.FC<PunishmentGalleryProps> = ({
 
   if (!unlocked) {
     return (
-      <div className="mx-auto max-w-lg px-4 py-12">
-        <div className="rounded-2xl border border-slate-700/80 bg-[#162038] p-8 text-center shadow-2xl">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-400">
-            <Lock className="h-7 w-7" />
+      <div className="mx-auto max-w-sm px-4 py-12">
+        <div className="rounded-2xl border border-slate-700/80 bg-[#162038] p-7 text-center shadow-2xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-400">
+            <Lock className="h-6 w-6" />
           </div>
-          <h2 className="mt-4 text-2xl font-black text-white">角色藝廊</h2>
-          <p className="mt-2 text-sm text-slate-300">
-            此區域收錄全體主角與關主的角色立繪、苦笑特寫、一般懲罰與特殊懲罰圖片圖鑑，解鎖後可自由修改與替換圖片。
-          </p>
 
-          <form onSubmit={handleUnlockSubmit} className="mt-6 space-y-3 text-left">
-            <label htmlFor="gallery-passcode-input" className="block text-xs font-bold text-slate-400">
-              藝廊密碼
+          <form onSubmit={handleUnlockSubmit} className="mt-5 space-y-3">
+            <label htmlFor="gallery-passcode-input" className="sr-only">
+              密碼
             </label>
             <div className="relative">
               <input
@@ -287,9 +283,9 @@ export const PunishmentGallery: React.FC<PunishmentGalleryProps> = ({
                   setPasswordInput(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="請輸入密碼"
+                placeholder="輸入密碼"
                 autoComplete="off"
-                className="w-full rounded-xl border border-slate-700 bg-[#0B1221] py-3 pl-4 pr-11 text-sm font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                className="w-full rounded-xl border border-slate-700 bg-[#0B1221] py-3 pl-4 pr-11 text-center text-sm font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
               />
               <button
                 type="button"
@@ -309,10 +305,10 @@ export const PunishmentGallery: React.FC<PunishmentGalleryProps> = ({
 
             <button
               type="submit"
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-black text-slate-950 transition-colors hover:bg-amber-300"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-black text-slate-950 transition-colors hover:bg-amber-300"
             >
               <Unlock className="h-4 w-4" />
-              <span>解鎖藝廊</span>
+              <span>解鎖</span>
             </button>
           </form>
         </div>

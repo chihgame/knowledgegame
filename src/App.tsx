@@ -14,6 +14,7 @@ import {
   Lock,
   LogOut,
   GraduationCap,
+  Hand,
 } from 'lucide-react';
 import {
   BOSS_PROFILES,
@@ -49,6 +50,7 @@ import {
 import {
   advanceMpAfterReveal,
   createMpRoom,
+  deleteMpPoke,
   getOrCreateMpSessionId,
   joinMpRoomByCode,
   leaveOrForfeitMpRoom,
@@ -57,14 +59,18 @@ import {
   requestRematchMpRoom,
   resolveRoomQuestion,
   revealMpQuestion,
+  sendMpPoke,
   sendMpPunishStrike,
   settlementDocToDetail,
   startQuestionFromCountdown,
   submitMpAnswer,
+  subscribeIncomingPokes,
   subscribeMpRoom,
   subscribePresenceStats,
   upsertPresence,
   type FirestoreMpRoom,
+  type MultiplayerPoke,
+  type OnlinePlayerInfo,
   type PresenceStatus,
 } from './utils/firebaseMultiplayer';
 import {
@@ -89,6 +95,7 @@ import { PunishmentSummaryTable } from './components/PunishmentSummaryTable';
 import { StartAuthScreen } from './components/StartAuthScreen';
 import { AdminPortalModal } from './components/AdminPortalModal';
 import { SheetConfirmModal, type SheetConfirmRequest } from './components/SheetConfirmModal';
+import { PokeNotifier } from './components/PokeNotifier';
 import {
   type PlayerAccountRecord,
   type SheetConnectionInfo,
@@ -604,6 +611,18 @@ export default function App() {
 
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [matchingCount, setMatchingCount] = useState<number>(0);
+  const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerInfo[]>([]);
+  const [mpConnectionState, setMpConnectionState] = useState<'connecting' | 'online' | 'offline'>(
+    'connecting',
+  );
+  const [incomingPokes, setIncomingPokes] = useState<MultiplayerPoke[]>([]);
+  const [unreadPokeCount, setUnreadPokeCount] = useState<number>(0);
+  const [activePokeToast, setActivePokeToast] = useState<MultiplayerPoke | null>(null);
+  const [pokeStatusFlash, setPokeStatusFlash] = useState<string | null>(null);
+  const [pokeCooldowns, setPokeCooldowns] = useState<Record<string, number>>({});
+  const seenPokeIdsRef = useRef<Set<string>>(new Set());
+  const hasInitialPokeSnapRef = useRef<boolean>(false);
+  const pokeFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [mpRoomCode, setMpRoomCode] = useState<string | null>(null);
   const [mpRoom, setMpRoom] = useState<FirestoreMpRoom | null>(null);
   const [mpStake, setMpStake] = useState<number>(300);
@@ -1270,10 +1289,11 @@ export default function App() {
       : 'IN_MATCH'
     : 'LOBBY';
 
-  // Firestore online & matchmaking presence heartbeat + live counts
+  // Firestore online & matchmaking presence heartbeat + live counts + incoming pokes
   useEffect(() => {
     if (!MULTIPLAYER_OPEN || !activeAccount || !mpAuthReady || !mpUid) return;
     let active = true;
+    setMpConnectionState('connecting');
 
     const pushHeartbeat = () => {
       if (!active) return;
@@ -1281,15 +1301,56 @@ export default function App() {
         displayName: playerName,
         protagonistId: selectedProtagonistId,
         status: mpPresenceStatus,
-      }).catch(() => {});
+      })
+        .then(() => {
+          if (active) setMpConnectionState('online');
+        })
+        .catch(() => {
+          if (active) setMpConnectionState('offline');
+        });
     };
 
     pushHeartbeat();
     const hbInterval = setInterval(pushHeartbeat, 35_000);
-    const unsubStats = subscribePresenceStats(mpUid, (stats) => {
+    const unsubStats = subscribePresenceStats(
+      mpUid,
+      (stats) => {
+        if (!active) return;
+        setOnlineCount(stats.onlineCount);
+        setMatchingCount(stats.matchingCount);
+        setOnlinePlayers(stats.onlinePlayers);
+      },
+      (connected) => {
+        if (!active) return;
+        setMpConnectionState(connected ? 'online' : 'offline');
+      },
+    );
+
+    const unsubPokes = subscribeIncomingPokes(mpUid, (items) => {
       if (!active) return;
-      setOnlineCount(stats.onlineCount);
-      setMatchingCount(stats.matchingCount);
+      setIncomingPokes(items);
+      if (!hasInitialPokeSnapRef.current) {
+        // Record already-existing pokes on initial mount without auto-popping old ones
+        for (const p of items) seenPokeIdsRef.current.add(p.id);
+        hasInitialPokeSnapRef.current = true;
+        return;
+      }
+      let newestFresh: MultiplayerPoke | null = null;
+      let addedCount = 0;
+      for (const p of items) {
+        if (!seenPokeIdsRef.current.has(p.id)) {
+          seenPokeIdsRef.current.add(p.id);
+          addedCount += 1;
+          if (!newestFresh || p.createdAtMs > newestFresh.createdAtMs) {
+            newestFresh = p;
+          }
+        }
+      }
+      if (newestFresh) {
+        setUnreadPokeCount((prev) => prev + addedCount);
+        setActivePokeToast(newestFresh);
+        soundFX.playTick(false);
+      }
     });
 
     const handleBeforeUnload = () => {
@@ -1302,8 +1363,15 @@ export default function App() {
       clearInterval(hbInterval);
       window.removeEventListener('beforeunload', handleBeforeUnload);
       unsubStats();
+      unsubPokes();
     };
   }, [activeAccount, mpAuthReady, mpUid, playerName, selectedProtagonistId, mpPresenceStatus]);
+
+  useEffect(() => {
+    return () => {
+      if (pokeFlashTimerRef.current) clearTimeout(pokeFlashTimerRef.current);
+    };
+  }, []);
 
   // Subscribe to active multiplayer room
   useEffect(() => {
@@ -1619,6 +1687,176 @@ export default function App() {
       setMpBusy(false);
     }
   }, [mpRoom, mpUid, playerName, selectedProtagonistId, cash, drawFairQuestionsForMp, formatMpErrorMessage]);
+
+  const showPokeFlash = useCallback((msg: string) => {
+    if (pokeFlashTimerRef.current) clearTimeout(pokeFlashTimerRef.current);
+    setPokeStatusFlash(msg);
+    pokeFlashTimerRef.current = setTimeout(() => {
+      setPokeStatusFlash(null);
+    }, 2200);
+  }, []);
+
+  const handlePokePlayer = useCallback(
+    (target: { uid: string; displayName: string }) => {
+      if (!mpUid || target.uid === mpUid) return;
+      const now = Date.now();
+      if ((pokeCooldowns[target.uid] ?? 0) > now) return;
+      setPokeCooldowns((prev) => ({ ...prev, [target.uid]: now + 5000 }));
+      setTimeout(() => {
+        setPokeCooldowns((prev) => {
+          if (!prev[target.uid] || prev[target.uid] > Date.now()) return prev;
+          const next = { ...prev };
+          delete next[target.uid];
+          return next;
+        });
+      }, 5050);
+      soundFX.playLockIn();
+      void sendMpPoke({
+        toUid: target.uid,
+        fromUid: mpUid,
+        fromName: playerName,
+        fromProtagonistId: selectedProtagonistId,
+        kind: 'POKE',
+      })
+        .then(() => {
+          showPokeFlash(`已戳 ${target.displayName}！`);
+        })
+        .catch(() => {
+          showPokeFlash('戳戳送出失敗');
+        });
+    },
+    [mpUid, playerName, selectedProtagonistId, pokeCooldowns, showPokeFlash],
+  );
+
+  const handleInvitePlayer = useCallback(
+    async (target: { uid: string; displayName: string }) => {
+      if (!mpUid || target.uid === mpUid) return;
+      setMpError(null);
+      try {
+        let targetRoomCode = mpRoom?.phase === 'WAITING' ? mpRoom.code : '';
+        let targetStake = mpRoom?.phase === 'WAITING' ? mpRoom.stake : mpStake;
+        if (!targetRoomCode) {
+          if (cash < mpStake) {
+            setMpError(`現金不足 $${mpStake.toLocaleString()}，無法建立邀請房。`);
+            return;
+          }
+          setMpBusy(true);
+          const questions = drawFairQuestionsForMp();
+          const room = await createMpRoom({
+            uid: mpUid,
+            name: playerName,
+            protagonistId: selectedProtagonistId,
+            cash,
+            stake: mpStake,
+            isPublic: false,
+            questions,
+          });
+          setCash(room.host.cash);
+          setMpRoomCode(room.code);
+          setMpRoom(room);
+          targetRoomCode = room.code;
+          targetStake = room.stake;
+        }
+        await sendMpPoke({
+          toUid: target.uid,
+          fromUid: mpUid,
+          fromName: playerName,
+          fromProtagonistId: selectedProtagonistId,
+          kind: 'INVITE',
+          roomCode: targetRoomCode,
+          stake: targetStake,
+        });
+        showPokeFlash(`已邀 ${target.displayName} 進房 ${targetRoomCode}`);
+      } catch (err) {
+        setMpError(formatMpErrorMessage(err));
+      } finally {
+        setMpBusy(false);
+      }
+    },
+    [
+      mpUid,
+      mpRoom,
+      mpStake,
+      cash,
+      playerName,
+      selectedProtagonistId,
+      drawFairQuestionsForMp,
+      formatMpErrorMessage,
+      showPokeFlash,
+    ],
+  );
+
+  const handleJoinPokeInvite = useCallback(
+    async (poke: MultiplayerPoke) => {
+      if (!mpUid || poke.kind !== 'INVITE' || !poke.roomCode) return;
+      if (cash < poke.stake) {
+        setActiveTab('MULTIPLAYER');
+        setMpError(`現金不足 $${poke.stake.toLocaleString()}，無法加入邀請房 ${poke.roomCode}。`);
+        return;
+      }
+      setMpError(null);
+      setMpBusy(true);
+      try {
+        if (bossMatch) {
+          clearBossTimers();
+          setBossMatch(null);
+        }
+        if (mpRoom && mpRoom.code !== poke.roomCode && mpRoom.phase === 'WAITING') {
+          await handleLeaveMpRoom();
+        }
+        const room = await joinMpRoomByCode({
+          roomCode: poke.roomCode,
+          uid: mpUid,
+          name: playerName,
+          protagonistId: selectedProtagonistId,
+          cash,
+        });
+        setCash(room.guest.cash);
+        setMpRoomCode(room.code);
+        setMpRoom(room);
+        setActiveTab('MULTIPLAYER');
+        setIncomingPokes((prev) => prev.filter((item) => item.id !== poke.id));
+        void deleteMpPoke(poke.id);
+      } catch (err) {
+        setActiveTab('MULTIPLAYER');
+        setMpError(formatMpErrorMessage(err));
+      } finally {
+        setMpBusy(false);
+      }
+    },
+    [
+      mpUid,
+      cash,
+      bossMatch,
+      mpRoom,
+      playerName,
+      selectedProtagonistId,
+      clearBossTimers,
+      handleLeaveMpRoom,
+      formatMpErrorMessage,
+    ],
+  );
+
+  const handleDismissPoke = useCallback((pokeId: string) => {
+    setIncomingPokes((prev) => prev.filter((item) => item.id !== pokeId));
+    setActivePokeToast((prev) => (prev?.id === pokeId ? null : prev));
+    void deleteMpPoke(pokeId);
+  }, []);
+
+  const handlePokeBack = useCallback(
+    (poke: MultiplayerPoke) => {
+      handlePokePlayer({ uid: poke.fromUid, displayName: poke.fromName });
+    },
+    [handlePokePlayer],
+  );
+
+  const handleDismissPokeToast = useCallback(() => {
+    setActivePokeToast(null);
+  }, []);
+
+  const handleMarkPokesRead = useCallback(() => {
+    setUnreadPokeCount(0);
+  }, []);
 
   const lastBeepSecRef = useRef<number>(-1);
   useEffect(() => {
@@ -1961,6 +2199,37 @@ export default function App() {
   // =========================================================
   // ACTIVE MATCH VIEWS
   // =========================================================
+  const isInActiveQuestion =
+    bossMatch?.phase === 'QUESTION' || mpRoom?.phase === 'QUESTION';
+  const canInviteFromCurrentState =
+    !bossMatch && (!mpRoom || mpRoom.phase === 'WAITING') && cash >= mpStake;
+  const pokeNotifierNode = (
+    <PokeNotifier
+      connectionState={mpConnectionState}
+      onlineCount={onlineCount}
+      myUid={mpUid}
+      onlinePlayers={onlinePlayers}
+      pokes={incomingPokes}
+      unreadCount={unreadPokeCount}
+      activeToast={activePokeToast}
+      statusFlash={pokeStatusFlash}
+      isInActiveBattle={isInActiveQuestion}
+      onDismissToast={handleDismissPokeToast}
+      onMarkAllRead={handleMarkPokesRead}
+      onPokePlayer={handlePokePlayer}
+      onInvitePlayer={(player) => {
+        void handleInvitePlayer(player);
+      }}
+      onJoinInvite={(poke) => {
+        void handleJoinPokeInvite(poke);
+      }}
+      onDismissPoke={handleDismissPoke}
+      onPokeBack={handlePokeBack}
+      pokeCooldowns={pokeCooldowns}
+      canInvite={canInviteFromCurrentState}
+    />
+  );
+
   if (bossMatch) {
     const oppProtag =
       bossMatch.opponentKind === 'PROTAGONIST'
@@ -2043,6 +2312,7 @@ export default function App() {
             }}
             canRematch={cash >= bossMatch.boss.entryFee}
           />
+          {pokeNotifierNode}
         </div>
       );
     }
@@ -2095,6 +2365,7 @@ export default function App() {
               setBossMatch(null);
             }}
           />
+          {pokeNotifierNode}
         </div>
       );
     }
@@ -2180,6 +2451,7 @@ export default function App() {
             setBossMatch(null);
           }}
         />
+        {pokeNotifierNode}
       </div>
     );
   }
@@ -2238,16 +2510,72 @@ export default function App() {
               </div>
             </div>
 
+            {onlinePlayers.filter((p) => p.uid !== mpUid).length > 0 && (
+              <div className="mt-5 rounded-xl border border-slate-700/60 bg-[#0E1629] p-3.5 text-left">
+                <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Hand className="h-3.5 w-3.5 text-sky-400" />
+                    邀請線上玩家進房
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    房號 {mpRoom.code}
+                  </span>
+                </div>
+                <div className="max-h-36 space-y-1.5 overflow-y-auto">
+                  {onlinePlayers
+                    .filter((p) => p.uid !== mpUid)
+                    .slice(0, 8)
+                    .map((player) => {
+                      const onCd = (pokeCooldowns[player.uid] ?? 0) > Date.now();
+                      return (
+                        <div
+                          key={player.uid}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#162038] px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="block truncate font-bold text-white">
+                              {player.displayName}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={onCd}
+                              onClick={() => handlePokePlayer(player)}
+                              className="rounded-md border border-sky-400/50 bg-sky-500/15 px-2 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                            >
+                              戳一下
+                            </button>
+                            {player.status !== 'IN_MATCH' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleInvitePlayer(player);
+                                }}
+                                className="rounded-md bg-amber-400 px-2 py-1 text-[11px] font-black text-slate-950 hover:bg-amber-300"
+                              >
+                                邀他進房
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => {
                 void handleLeaveMpRoom();
               }}
-              className="mt-6 w-full rounded-xl border border-slate-700 bg-slate-800 py-3 text-sm font-bold text-slate-300 hover:bg-slate-700"
+              className="mt-5 w-full rounded-xl border border-slate-700 bg-slate-800 py-3 text-sm font-bold text-slate-300 hover:bg-slate-700"
             >
               取消並返回大廳
             </button>
           </div>
+          {pokeNotifierNode}
         </div>
       );
     }
@@ -2323,6 +2651,7 @@ export default function App() {
             }}
             canRematch={me.cash >= mpRoom.stake && opp.cash >= mpRoom.stake}
           />
+          {pokeNotifierNode}
         </div>
       );
     }
@@ -2376,6 +2705,7 @@ export default function App() {
               void handleLeaveMpRoom();
             }}
           />
+          {pokeNotifierNode}
         </div>
       );
     }
@@ -2478,6 +2808,7 @@ export default function App() {
             void handleLeaveMpRoom();
           }}
         />
+        {pokeNotifierNode}
       </div>
     );
   }
@@ -2678,6 +3009,40 @@ export default function App() {
                   : `補齊資金至 $${GAME_CONFIG.RESCUE_CASH.toLocaleString()}`}
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('MULTIPLAYER')}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                mpConnectionState === 'online'
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                  : mpConnectionState === 'connecting'
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                    : 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  mpConnectionState === 'online'
+                    ? 'bg-emerald-400'
+                    : mpConnectionState === 'connecting'
+                      ? 'bg-amber-400 animate-pulse'
+                      : 'bg-rose-400'
+                }`}
+              />
+              <span>
+                {mpConnectionState === 'online'
+                  ? `連線正常 · ${onlineCount} 人在線`
+                  : mpConnectionState === 'connecting'
+                    ? `連線中 · ${onlineCount} 人`
+                    : '連線中斷'}
+              </span>
+              {mpConnectionState === 'online' && matchingCount > 0 && (
+                <span className="text-[11px] font-black text-amber-300">
+                  · {matchingCount} 配對中
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -3073,8 +3438,29 @@ export default function App() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h2 className="text-2xl font-black text-white">真人即時連線對戰</h2>
-                    <span className="rounded-md border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-black text-emerald-300">
-                      線上配對開放中
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-xs font-black ${
+                        mpConnectionState === 'online'
+                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                          : mpConnectionState === 'connecting'
+                            ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                            : 'border-rose-400/50 bg-rose-500/15 text-rose-300'
+                      }`}
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          mpConnectionState === 'online'
+                            ? 'bg-emerald-400'
+                            : mpConnectionState === 'connecting'
+                              ? 'bg-amber-400 animate-pulse'
+                              : 'bg-rose-400'
+                        }`}
+                      />
+                      {mpConnectionState === 'online'
+                        ? '已連線 · 配對開放中'
+                        : mpConnectionState === 'connecting'
+                          ? '正在連線大廳...'
+                          : '連線中斷，請稍後重試'}
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-slate-300">
@@ -3205,6 +3591,91 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Online players & poke/invite panel */}
+                  <div className="mt-5 rounded-xl border border-slate-700/70 bg-[#0E1629] p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Hand className="h-4 w-4 text-sky-400" />
+                        <h3 className="text-sm font-black text-white">線上玩家 · 戳戳與邀請對戰</h3>
+                      </div>
+                      <span className="font-mono-num text-xs font-bold text-slate-400">
+                        共 {onlineCount} 人在線
+                      </span>
+                    </div>
+                    {onlinePlayers.filter((p) => p.uid !== mpUid).length === 0 ? (
+                      <p className="mt-3 rounded-lg border border-slate-800 bg-[#162038]/60 px-3 py-4 text-center text-xs text-slate-400">
+                        目前只有你在線上，等朋友開啟頁面後就能戳他或直接邀請開戰。
+                      </p>
+                    ) : (
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        {onlinePlayers
+                          .filter((p) => p.uid !== mpUid)
+                          .slice(0, 12)
+                          .map((player) => {
+                            const role =
+                              resolvedProtagonists.find((r) => r.id === player.protagonistId) ??
+                              resolvedDefaultProtagonist;
+                            const onCd = (pokeCooldowns[player.uid] ?? 0) > Date.now();
+                            const statusLabel =
+                              player.status === 'MATCHING'
+                                ? '配對中'
+                                : player.status === 'IN_MATCH'
+                                  ? '對戰中'
+                                  : '大廳中';
+                            const statusColor =
+                              player.status === 'MATCHING'
+                                ? 'text-amber-300'
+                                : player.status === 'IN_MATCH'
+                                  ? 'text-sky-300'
+                                  : 'text-emerald-300';
+                            return (
+                              <div
+                                key={player.uid}
+                                className="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-[#162038] p-2.5"
+                              >
+                                <img
+                                  src={role.avatar}
+                                  alt={player.displayName}
+                                  referrerPolicy="no-referrer"
+                                  className="h-10 w-10 shrink-0 rounded-lg object-cover object-top ring-1 ring-slate-600"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate text-xs font-black text-white">
+                                    {player.displayName}
+                                  </div>
+                                  <div className={`text-[11px] font-bold ${statusColor}`}>
+                                    {statusLabel}
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={onCd}
+                                    onClick={() => handlePokePlayer(player)}
+                                    className="rounded-lg border border-sky-400/50 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-sky-200 transition-colors hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    戳一下
+                                  </button>
+                                  {player.status !== 'IN_MATCH' && (
+                                    <button
+                                      type="button"
+                                      disabled={mpBusy || cash < mpStake}
+                                      onClick={() => {
+                                        void handleInvitePlayer(player);
+                                      }}
+                                      className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 transition-colors hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                                    >
+                                      邀對戰
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
             </div>
           </div>
         )}
@@ -3326,6 +3797,8 @@ export default function App() {
         }}
         onConfirm={handleConfirmSheetAction}
       />
+
+      {pokeNotifierNode}
     </div>
   );
 }
